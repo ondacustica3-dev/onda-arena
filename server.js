@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
+import pg from 'pg';
 import { WebSocketServer } from 'ws';
 import QRCode from 'qrcode';
 import { randomLoadout, sanitizeLoadout, ARENA_BY_ID } from './shared/content.js';
@@ -17,9 +18,7 @@ const DB_PATH = process.env.DB_PATH || path.join(__dirname, 'data', 'arena.db');
 const THREE = path.join(__dirname, 'node_modules', 'three', 'build', 'three.module.js');
 const MAX_INPUTS = 60 * 60 * 8;
 
-fs.mkdirSync(path.dirname(DB_PATH), { recursive: true });
-
-const board = openBoard(DB_PATH);
+const board = await openBoard();
 
 const MIME = {
   '.html': 'text/html; charset=utf-8',
@@ -123,9 +122,9 @@ function startPvp(room) {
   tell(guest.ws, { ...base, youAre: 1 });
 }
 
-function scoreHumans(name, win) {
-  board.add(name, win);
-  everyone({ t: 'board', rows: topRows() });
+async function scoreHumans(name, win) {
+  await board.add(name, win);
+  everyone({ t: 'board', rows: await topRows() });
 }
 
 const server = http.createServer(async (req, res) => {
@@ -137,11 +136,11 @@ const server = http.createServer(async (req, res) => {
     }
     if (u.pathname === '/health') {
       res.writeHead(200, { 'content-type': 'application/json' });
-      return res.end(JSON.stringify({ ok: true, rooms: rooms.size, players: conns.size }));
+      return res.end(JSON.stringify({ ok: true, rooms: rooms.size, players: conns.size, storage: board.kind }));
     }
     if (u.pathname === '/api/classifica') {
       res.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
-      return res.end(JSON.stringify({ rows: topRows() }));
+      return res.end(JSON.stringify({ rows: await topRows() }));
     }
     if (u.pathname === '/qr.png') {
       const target = (u.searchParams.get('u') || '').slice(0, 400);
@@ -177,9 +176,9 @@ wss.on('connection', (ws) => {
   conns.set(conn.id, conn);
   ws.isAlive = true;
   ws.on('pong', () => { ws.isAlive = true; });
-  tell(ws, { t: 'hello', board: topRows() });
+  topRows().then((rows) => tell(ws, { t: 'hello', board: rows })).catch((err) => console.error(err));
 
-  ws.on('message', (buf) => {
+  ws.on('message', async (buf) => {
     let m;
     try { m = JSON.parse(buf.toString()); } catch { return; }
     if (!m || typeof m !== 'object') return;
@@ -194,23 +193,23 @@ wss.on('connection', (ws) => {
         const room = rooms.get(want);
         if (!room) return tell(ws, { t: 'err', code: 'gone', text: 'Stanza non trovata. Puoi aprirne una tua.' });
         if (room.guest && room.guest !== conn.id) return tell(ws, { t: 'full', text: 'La stanza è piena.' });
-        if (room.host === conn.id) return tell(ws, { t: 'room', code: room.code, role: 'host', board: topRows() });
+        if (room.host === conn.id) return tell(ws, { t: 'room', code: room.code, role: 'host', board: await topRows() });
         room.guest = conn.id;
         conn.room = room.code;
         conn.role = 'guest';
         const host = conns.get(room.host);
-        tell(ws, { t: 'room', code: room.code, role: 'guest', host: host?.name || 'Ospite', board: topRows() });
+        tell(ws, { t: 'room', code: room.code, role: 'guest', host: host?.name || 'Ospite', board: await topRows() });
         if (host) tell(host.ws, { t: 'rival', name, profile });
         return;
       }
       if (conn.room && rooms.get(conn.room)?.host === conn.id) {
-        return tell(ws, { t: 'room', code: conn.room, role: 'host', board: topRows() });
+        return tell(ws, { t: 'room', code: conn.room, role: 'host', board: await topRows() });
       }
       const code = codeOf();
       rooms.set(code, { code, host: conn.id, guest: null, arena: 'dojo', mode: 'lobby', mask: [0, 0], match: null, recorded: false, acc: 0 });
       conn.room = code;
       conn.role = 'host';
-      tell(ws, { t: 'room', code, role: 'host', board: topRows() });
+      tell(ws, { t: 'room', code, role: 'host', board: await topRows() });
       return;
     }
 
@@ -226,7 +225,7 @@ wss.on('connection', (ws) => {
     if (m.t === 'bot' && conn.role === 'host') {
       const arena = ARENA_BY_ID[m.arena] ? m.arena : 'dojo';
       let difficulty = Math.max(0, Math.min(2, m.difficulty | 0));
-      if (m.progressive) difficulty = Math.min(2, difficulty + Math.floor(board.wins(conn.name) / 2));
+      if (m.progressive) difficulty = Math.min(2, difficulty + Math.floor((await board.wins(conn.name)) / 2));
       const seed = (Math.random() * 0x7fffffff) | 0 || 1;
       const bot = randomLoadout(seed ^ 0x9e3779b9);
       room.arena = arena;
@@ -243,10 +242,10 @@ wss.on('connection', (ws) => {
       if (!inputs) return tell(ws, { t: 'err', text: 'Incontro non valido.' });
       const result = replayPve({ ...pend, inputs });
       if (result.phase !== 'end') return tell(ws, { t: 'err', text: 'Incontro interrotto, non contato.' });
-      if (result.winner === 0) scoreHumans(conn.name, true);
-      else if (result.winner === 1) scoreHumans(conn.name, false);
-      else everyone({ t: 'board', rows: topRows() });
-      tell(ws, { t: 'scored', win: result.winner === 0, draw: result.winner === -1, board: topRows() });
+      if (result.winner === 0) await scoreHumans(conn.name, true);
+      else if (result.winner === 1) await scoreHumans(conn.name, false);
+      else everyone({ t: 'board', rows: await topRows() });
+      tell(ws, { t: 'scored', win: result.winner === 0, draw: result.winner === -1, board: await topRows() });
       if (room.guest && conns.get(room.guest)) startPvp(room);
       return;
     }
@@ -281,8 +280,8 @@ wss.on('connection', (ws) => {
       const guest = conns.get(room.guest);
       const winner = conn.role === 'host' ? 1 : 0;
       if (host && guest) {
-        scoreHumans(winner === 0 ? host.name : guest.name, true);
-        scoreHumans(winner === 0 ? guest.name : host.name, false);
+        await scoreHumans(winner === 0 ? host.name : guest.name, true);
+        await scoreHumans(winner === 0 ? guest.name : host.name, false);
       }
       roomcast(room, { t: 'over', winner, giveup: true });
     }
@@ -314,7 +313,14 @@ function drop(conn) {
   }
 }
 
+let ticking = false;
 setInterval(() => {
+  if (ticking) return;
+  ticking = true;
+  tickRooms().catch((err) => console.error(err)).finally(() => { ticking = false; });
+}, 1000 / 60);
+
+async function tickRooms() {
   for (const room of rooms.values()) {
     if (room.mode !== 'pvp' || !room.match) continue;
     const match = room.match;
@@ -334,17 +340,17 @@ setInterval(() => {
         const host = conns.get(room.host);
         const guest = conns.get(room.guest);
         if (match.winner === 0 && host && guest) {
-          scoreHumans(host.name, true);
-          scoreHumans(guest.name, false);
+          await scoreHumans(host.name, true);
+          await scoreHumans(guest.name, false);
         } else if (match.winner === 1 && host && guest) {
-          scoreHumans(guest.name, true);
-          scoreHumans(host.name, false);
+          await scoreHumans(guest.name, true);
+          await scoreHumans(host.name, false);
         }
         roomcast(room, { t: 'over', winner: match.winner, rounds: [match.fighters[0].rounds, match.fighters[1].rounds] });
       }
     }
   }
-}, 1000 / 60);
+}
 
 setInterval(() => {
   for (const ws of wss.clients) {
@@ -358,7 +364,59 @@ server.listen(PORT, () => {
   console.log(new Date().toISOString(), 'ONDA Arena su http://localhost:' + PORT);
 });
 
-function openBoard(file) {
+async function openBoard() {
+  if (process.env.DATABASE_URL) return openPg(process.env.DATABASE_URL);
+  fs.mkdirSync(path.dirname(DB_PATH), { recursive: true });
+  try {
+    return openSqlite(DB_PATH);
+  } catch (err) {
+    console.error('SQLite non disponibile, uso JSON', err.message);
+    return jsonBoard(DB_PATH + '.json');
+  }
+}
+
+const PLAYER_TABLE = `CREATE TABLE IF NOT EXISTS players (
+  name_key TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  wins INTEGER NOT NULL DEFAULT 0,
+  losses INTEGER NOT NULL DEFAULT 0,
+  matches INTEGER NOT NULL DEFAULT 0,
+  updated BIGINT NOT NULL
+)`;
+
+function openPg(url) {
+  const local = /localhost|127\.0\.0\.1/.test(url);
+  const pool = new pg.Pool({
+    connectionString: url,
+    max: 5,
+    ssl: local ? undefined : { rejectUnauthorized: false },
+  });
+  return pool.query(PLAYER_TABLE).then(() => ({
+    kind: 'postgres',
+    async add(name, win) {
+      const key = name.toLowerCase();
+      const now = Date.now();
+      const sql = win
+        ? `INSERT INTO players (name_key, name, wins, losses, matches, updated)
+           VALUES ($1, $2, 1, 0, 1, $3)
+           ON CONFLICT (name_key) DO UPDATE SET name = EXCLUDED.name, wins = players.wins + 1, matches = players.matches + 1, updated = EXCLUDED.updated`
+        : `INSERT INTO players (name_key, name, wins, losses, matches, updated)
+           VALUES ($1, $2, 0, 1, 1, $3)
+           ON CONFLICT (name_key) DO UPDATE SET name = EXCLUDED.name, losses = players.losses + 1, matches = players.matches + 1, updated = EXCLUDED.updated`;
+      await pool.query(sql, [key, name, now]);
+    },
+    async wins(name) {
+      const r = await pool.query('SELECT wins FROM players WHERE name_key = $1', [name.toLowerCase()]);
+      return r.rows[0] ? Number(r.rows[0].wins) : 0;
+    },
+    async top(n) {
+      const r = await pool.query('SELECT name, wins, losses, matches FROM players ORDER BY wins DESC, matches ASC LIMIT $1', [n]);
+      return r.rows.map((row) => ({ name: row.name, wins: Number(row.wins), losses: Number(row.losses), matches: Number(row.matches) }));
+    },
+  }));
+}
+
+function openSqlite(file) {
   try {
     const db = new DatabaseSync(file);
     db.exec(`CREATE TABLE IF NOT EXISTS players (
@@ -378,6 +436,7 @@ function openBoard(file) {
     const readWins = db.prepare(`SELECT wins FROM players WHERE name_key = ?`);
     const readTop = db.prepare(`SELECT name, wins, losses, matches FROM players ORDER BY wins DESC, matches ASC LIMIT ?`);
     return {
+      kind: 'sqlite',
       add(name, win) {
         const key = name.toLowerCase();
         const now = Date.now();
@@ -405,6 +464,7 @@ function jsonBoard(file) {
     fs.renameSync(tmp, file);
   };
   return {
+    kind: 'json',
     add(name, win) {
       const key = name.toLowerCase();
       const row = data.players[key] || { name, wins: 0, losses: 0, matches: 0 };
