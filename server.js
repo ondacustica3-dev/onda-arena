@@ -17,6 +17,15 @@ const SHARED = path.join(__dirname, 'shared');
 const DB_PATH = process.env.DB_PATH || path.join(__dirname, 'data', 'arena.db');
 const THREE = path.join(__dirname, 'node_modules', 'three', 'build', 'three.module.js');
 const MAX_INPUTS = 60 * 60 * 8;
+// Deve stare prima di openBoard(): quel await gira all'avvio e openPg legge questa stringa.
+const PLAYER_TABLE = `CREATE TABLE IF NOT EXISTS players (
+  name_key TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  wins INTEGER NOT NULL DEFAULT 0,
+  losses INTEGER NOT NULL DEFAULT 0,
+  matches INTEGER NOT NULL DEFAULT 0,
+  updated BIGINT NOT NULL
+)`;
 
 const board = await openBoard();
 
@@ -384,27 +393,24 @@ async function openBoard() {
   }
 }
 
-const PLAYER_TABLE = `CREATE TABLE IF NOT EXISTS players (
-  name_key TEXT PRIMARY KEY,
-  name TEXT NOT NULL,
-  wins INTEGER NOT NULL DEFAULT 0,
-  losses INTEGER NOT NULL DEFAULT 0,
-  matches INTEGER NOT NULL DEFAULT 0,
-  updated BIGINT NOT NULL
-)`;
-
-function pgOptions(url) {
+function pgOptions(raw) {
   let host = '';
-  try { host = new URL(url).hostname; } catch { host = ''; }
+  try { host = new URL(raw).hostname; } catch { host = ''; }
   const local = host === 'localhost' || host === '127.0.0.1';
-  // Hostname interno Render (dpg-…-a, senza dominio): niente SSL.
-  // URL esterno o sslmode=require: SSL senza rifiutare il certificato della piattaforma.
-  const internal = host.startsWith('dpg-') && !host.includes('.');
-  return {
-    connectionString: url,
-    max: 5,
-    ssl: local || internal ? undefined : { rejectUnauthorized: false },
-  };
+  // URL interno Render: host dpg-…-a, senza dominio. Non parla SSL.
+  // Se la stringa ha sslmode=require, pg lo riaccende: va tolto.
+  const internal = (host.startsWith('dpg-') && !host.includes('.')) || /@dpg-[a-z0-9]+-[a-z0-9]+\//i.test(raw);
+  if (local || internal) {
+    let connectionString = raw;
+    try {
+      const u = new URL(raw);
+      u.searchParams.delete('sslmode');
+      connectionString = u.toString();
+    } catch { /* password con caratteri strani: usa la stringa originale */ }
+    return { connectionString, max: 5, ssl: false };
+  }
+  // URL esterno (hostname.render.com): SSL, senza rifiutare il certificato di Render.
+  return { connectionString: raw, max: 5, ssl: { rejectUnauthorized: false } };
 }
 
 function openPg(url) {
