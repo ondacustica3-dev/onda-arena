@@ -355,22 +355,22 @@ export function sanitizeLoadout(p) {
 
 export const ARENAS = [
   {
-    id: 'dojo', name: 'Dojo delle lanterne', surface: 'wood', ambient: 'dojo',
-    sky: '#140e0c', fog: '#2a1c16', ground: '#4a3022',
-    key: '#ffb15a', keyI: 1.35, fill: '#8ea0c4', fillI: 0.42, rim: '#ffd2a8', rimI: 0.72,
-    backdrop: '/assets/arena-dojo.jpg', crop: 0.28, expo: 1.05,
+    id: 'dojo', name: 'Dojo al sole', surface: 'wood', ambient: 'dojo',
+    sky: '#9ec8ee', fog: '#d7e4c8', ground: '#c4a574',
+    key: '#fff4d8', keyI: 1.55, fill: '#b7d4f2', fillI: 0.62, rim: '#fff8ea', rimI: 0.85,
+    backdrop: '/assets/arena-dojo.jpg', crop: 0.12, expo: 1.08,
   },
   {
-    id: 'tetto', name: 'Tetto sotto la pioggia', surface: 'wet', ambient: 'rain',
-    sky: '#070b12', fog: '#101826', ground: '#12161c',
-    key: '#b7ddff', keyI: 1.05, fill: '#163a62', fillI: 0.55, rim: '#ff4f92', rimI: 0.9,
-    backdrop: '/assets/arena-rooftop.jpg', crop: 0.34, expo: 0.98,
+    id: 'tetto', name: 'Tetto al sole', surface: 'stone', ambient: 'day',
+    sky: '#7eb6ee', fog: '#d5e6f8', ground: '#d9d4cc',
+    key: '#fffaf0', keyI: 1.6, fill: '#9ec6ff', fillI: 0.7, rim: '#ffffff', rimI: 0.75,
+    backdrop: '/assets/arena-rooftop.jpg', crop: 0.08, expo: 1.1,
   },
   {
-    id: 'cava', name: 'Cava al tramonto', surface: 'stone', ambient: 'canyon',
-    sky: '#2a120c', fog: '#4a2818', ground: '#6a5344',
-    key: '#ff7a3c', keyI: 1.45, fill: '#4a3058', fillI: 0.38, rim: '#ffd27a', rimI: 0.8,
-    backdrop: '/assets/arena-quarry.jpg', crop: 0.22, expo: 1.12,
+    id: 'cava', name: 'Cava a mezzogiorno', surface: 'stone', ambient: 'canyon',
+    sky: '#8ec4f0', fog: '#f0e2c4', ground: '#e2c48a',
+    key: '#fff6df', keyI: 1.65, fill: '#c5daf5', fillI: 0.55, rim: '#fff3d0', rimI: 0.9,
+    backdrop: '/assets/arena-quarry.jpg', crop: 0.1, expo: 1.12,
   },
 ];
 export const ARENA_BY_ID = Object.fromEntries(ARENAS.map((a) => [a.id, a]));

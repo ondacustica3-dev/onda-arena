@@ -1,5 +1,7 @@
 // Audio originale sintetizzato con la Web Audio API. Niente sample di terzi.
 // Catena: sorgenti -> bus -> riverbero leggero -> compressore -> limiter -> volume.
+// La musica di sottofondo è un jig originale in 6/8 (sol maggiore): non è, e non deve
+// avvicinarsi a, alcuna melodia Nintendo. Piombo tipo ocarina, basso, percussioni leggere.
 
 const VOWELS = {
   a: [800, 1200, 2500],
@@ -21,8 +23,9 @@ const LINES = {
 
 export function createAudio() {
   const ctx = new AudioContext();
+  const sfxLevel0 = Number(localStorage.getItem('onda-arena-volume') ?? 0.85);
   const master = ctx.createGain();
-  master.gain.value = Number(localStorage.getItem('onda-arena-volume') ?? 0.85);
+  master.gain.value = 1;
   const limiter = ctx.createDynamicsCompressor();
   limiter.threshold.value = -2;
   limiter.knee.value = 1;
@@ -36,11 +39,15 @@ export function createAudio() {
   glue.attack.value = 0.008;
   glue.release.value = 0.2;
   const sfx = ctx.createGain();
-  sfx.gain.value = 0.9;
+  sfx.gain.value = 0.9 * sfxLevel0;
   const amb = ctx.createGain();
-  amb.gain.value = 0.22;
+  amb.gain.value = 0.22 * sfxLevel0;
   const voice = ctx.createGain();
-  voice.gain.value = 0.8;
+  voice.gain.value = 0.8 * sfxLevel0;
+  const music = ctx.createGain();
+  music.gain.value = Number(localStorage.getItem('onda-arena-music') ?? 0.55);
+  const musicDuck = ctx.createGain();
+  musicDuck.gain.value = 1;
   const send = ctx.createGain();
   send.gain.value = 0.2;
   const conv = ctx.createConvolver();
@@ -51,6 +58,12 @@ export function createAudio() {
   conv.connect(glue);
   amb.connect(glue);
   voice.connect(glue);
+  const musicSend = ctx.createGain();
+  musicSend.gain.value = 0.1;
+  music.connect(musicDuck);
+  musicDuck.connect(glue);
+  music.connect(musicSend);
+  musicSend.connect(conv);
   glue.connect(limiter);
   limiter.connect(master);
   master.connect(ctx.destination);
@@ -251,6 +264,123 @@ export function createAudio() {
     if (bed) { try { bed.stop(); } catch { /* già fermo */ } bed = null; }
   }
 
+  function duckMusic(amount = 0.42, back = 0.32) {
+    const t = ctx.currentTime;
+    musicDuck.gain.cancelScheduledValues(t);
+    const now = musicDuck.gain.value;
+    musicDuck.gain.setValueAtTime(now, t);
+    musicDuck.gain.linearRampToValueAtTime(amount, t + 0.02);
+    musicDuck.gain.linearRampToValueAtTime(1, t + back);
+  }
+
+  const EIGHTH = 60 / 138;
+  const LEAD = [
+    67, 71, 74, 72, 71, 69,
+    67, 69, 71, 74, 72, 71,
+    64, 67, 69, 71, 69, 67,
+    62, 64, 67, 69, 67, 64,
+    71, 74, 76, 74, 71, 67,
+    69, 71, 74, 76, 74, 71,
+    67, 69, 71, 72, 74, 76,
+    74, 71, 67, 69, 67, null,
+  ];
+  const BASS = [55, 55, 52, 50, 59, 57, 55, 55];
+  let musicStep = 0;
+  let nextEighth = 0;
+
+  function midi(m) { return 440 * 2 ** ((m - 69) / 12); }
+
+  function envGain(dest, t, peak, dur, attack = 0.018) {
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(Math.max(0.001, peak), t + attack);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    g.connect(dest);
+    return g;
+  }
+
+  function ocarina(midiNote, t) {
+    if (midiNote == null) return;
+    const f = midi(midiNote);
+    const dur = EIGHTH * 0.92;
+    const g = envGain(music, t, 0.074, dur, 0.02);
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.value = 2800;
+    lp.Q.value = 0.6;
+    lp.connect(g);
+    for (const det of [1, 1.004]) {
+      const o = ctx.createOscillator();
+      o.type = 'sine';
+      o.frequency.setValueAtTime(f * det, t);
+      const vib = ctx.createOscillator();
+      vib.frequency.value = 5.2;
+      const vd = ctx.createGain();
+      vd.gain.value = 3.2;
+      vib.connect(vd);
+      vd.connect(o.frequency);
+      o.connect(lp);
+      o.start(t); o.stop(t + dur + 0.02);
+      vib.start(t); vib.stop(t + dur + 0.02);
+    }
+    const harm = ctx.createOscillator();
+    harm.type = 'triangle';
+    harm.frequency.value = f * 2;
+    const hg = ctx.createGain();
+    hg.gain.value = 0.08;
+    harm.connect(hg); hg.connect(lp);
+    harm.start(t); harm.stop(t + dur + 0.02);
+  }
+
+  function bassNote(midiNote, t) {
+    const o = ctx.createOscillator();
+    o.type = 'sine';
+    o.frequency.setValueAtTime(midi(midiNote), t);
+    o.frequency.exponentialRampToValueAtTime(midi(midiNote) * 0.92, t + EIGHTH * 2.4);
+    const g = envGain(music, t, 0.048, EIGHTH * 2.6, 0.012);
+    o.connect(g);
+    o.start(t); o.stop(t + EIGHTH * 2.7);
+  }
+
+  function kick(t) {
+    const o = ctx.createOscillator();
+    o.type = 'sine';
+    o.frequency.setValueAtTime(120, t);
+    o.frequency.exponentialRampToValueAtTime(48, t + 0.09);
+    const g = envGain(music, t, 0.04, 0.1, 0.004);
+    o.connect(g);
+    o.start(t); o.stop(t + 0.12);
+  }
+
+  function shaker(t, accent) {
+    noise(0.035, { freq: accent ? 3200 : 5000, q: 0.8, gain: accent ? 0.02 : 0.01, dest: music, when: t, attack: 0.002 });
+  }
+
+  function wood(t) {
+    tone(760, 0.04, { type: 'triangle', gain: 0.014, slide: 0.55, dest: music, when: t, attack: 0.001 });
+  }
+
+  function scheduleMusic() {
+    if (!unlocked || music.gain.value <= 0.001) {
+      nextEighth = 0;
+      return;
+    }
+    const horizon = ctx.currentTime + 0.28;
+    if (!nextEighth || nextEighth < ctx.currentTime - 0.02) nextEighth = ctx.currentTime + 0.06;
+    let guard = 0;
+    while (nextEighth < horizon && guard++ < 8) {
+      const step = musicStep % 48;
+      const bar = (step / 6) | 0;
+      const beat = step % 6;
+      ocarina(LEAD[step], nextEighth);
+      if (beat === 0) { bassNote(BASS[bar], nextEighth); kick(nextEighth); wood(nextEighth); }
+      if (beat === 3) { bassNote(BASS[bar] + 7, nextEighth); wood(nextEighth); }
+      shaker(nextEighth, beat === 0 || beat === 3);
+      musicStep = (musicStep + 1) % 48;
+      nextEighth += EIGHTH;
+    }
+  }
+
   function crowd() {
     if (!unlocked) return;
     noise(0.18 + Math.random() * 0.2, {
@@ -263,25 +393,36 @@ export function createAudio() {
     async unlock() {
       if (ctx.state !== 'running') await ctx.resume();
       unlocked = true;
+      if (!nextEighth) nextEighth = ctx.currentTime + 0.08;
     },
     setVolume(v) {
       const n = Math.max(0, Math.min(1, v));
-      master.gain.value = n;
+      sfx.gain.value = 0.9 * n;
+      voice.gain.value = 0.8 * n;
+      amb.gain.value = 0.22 * n;
       localStorage.setItem('onda-arena-volume', String(n));
     },
-    getVolume() { return master.gain.value; },
+    getVolume() { return sfx.gain.value / 0.9; },
+    setMusicVolume(v) {
+      const n = Math.max(0, Math.min(1, v));
+      music.gain.value = n;
+      localStorage.setItem('onda-arena-music', String(n));
+    },
+    getMusicVolume() { return music.gain.value; },
     ambience(id) {
-      const kind = id === 'tetto' ? 'rain' : id === 'cava' ? 'canyon' : 'dojo';
+      const kind = id === 'cava' ? 'canyon' : 'day';
       startBed(kind);
     },
     stop() { stopBed(); },
     tick() {
       if (!unlocked) return;
+      scheduleMusic();
       crowdTimer--;
       if (crowdTimer <= 0) { crowd(); crowdTimer = 28 + (Math.random() * 40) | 0; }
     },
     play(e) {
       if (!unlocked || !e) return;
+      if (e.t === 'hit' || e.t === 'shot' || e.t === 'explode' || e.t === 'parry' || (e.t === 'swing' && e.element)) duckMusic(e.t === 'explode' ? 0.28 : 0.45, e.t === 'explode' ? 0.5 : 0.3);
       if (e.t === 'hit') {
         const kind = e.sfx || (e.element ? e.element : 'fist');
         if (e.element) skill(e.element, e.resisted);

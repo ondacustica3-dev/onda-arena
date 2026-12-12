@@ -72,7 +72,7 @@ const conns = new Map();
 let nextId = 1;
 
 function topRows() {
-  return board.top(20);
+  return Promise.resolve(board.top(20));
 }
 
 function tell(ws, o) {

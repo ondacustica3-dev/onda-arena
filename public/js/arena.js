@@ -15,7 +15,7 @@ void main() {
     float grain = 0.85 + 0.15 * sin(vW.x * 28.0 + vW.z * 3.0);
     float board = 0.75 + 0.25 * sin(floor(vW.z * 1.6) * 4.2);
     col *= grain * board;
-    col = mix(col, col * 0.35, plank);
+    col = mix(col, col * 0.62, plank);
   } else if (uKind < 1.5) {
     float wet = 0.35 + 0.65 * pow(abs(sin(vW.x * 6.0) * sin(vW.z * 4.0)), 2.0);
     col *= 0.45 + wet * 0.35;
@@ -51,16 +51,16 @@ export function createArena(scene) {
     vertexShader: GROUND_VERT,
     fragmentShader: GROUND,
   });
-  const ground = new THREE.Mesh(new THREE.PlaneGeometry(36, 18), groundMat);
+  const ground = new THREE.Mesh(new THREE.PlaneGeometry(90, 54), groundMat);
   ground.rotation.x = -Math.PI / 2;
   scene.add(ground);
 
   const backdrop = new THREE.Mesh(
-    new THREE.PlaneGeometry(22, 11),
+    new THREE.PlaneGeometry(26, 14.6),
     new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false }),
   );
   backdrop.material.fog = false;
-  backdrop.position.set(0, 3.6, -7.2);
+  backdrop.position.set(0, 4.2, -6.4);
   scene.add(backdrop);
 
   const props = new THREE.Group();
@@ -106,10 +106,12 @@ export function createArena(scene) {
     groundMat.uniforms.uFog.value.set(arena.fog);
     groundMat.uniforms.uKind.value = arena.surface === 'wood' ? 0 : arena.surface === 'wet' ? 1 : 2;
     scene.background = new THREE.Color(arena.sky);
-    scene.fog = new THREE.Fog(arena.fog, 10, 32);
-    rain.visible = arena.id === 'tetto';
-    dust.visible = arena.id !== 'tetto';
-    dust.material.color.set(arena.id === 'cava' ? '#ffb27a' : '#ffd2a2');
+    scene.fog = new THREE.Fog(arena.fog, 18, 42);
+    if (!backdrop.material.map) backdrop.material.color.set(arena.sky);
+    rain.visible = false;
+    dust.visible = true;
+    dust.material.color.set(arena.id === 'cava' ? '#f0d2a0' : '#fff4d2');
+    dust.material.opacity = 0.22;
     clearProps();
     if (arena.id === 'dojo') addDojo();
     else if (arena.id === 'tetto') addRoof();
@@ -139,24 +141,30 @@ export function createArena(scene) {
   }
 
   function addDojo() {
-    for (const z of [-3.2, 3.2]) {
-      const post = new THREE.Mesh(new THREE.BoxGeometry(0.28, 3.2, 0.28), new THREE.MeshBasicMaterial({ color: 0x4a3424 }));
-      post.position.set(-2.2, 1.6, z);
+    for (const x of [-6.3, 6.3]) {
+      const post = new THREE.Mesh(
+        new THREE.BoxGeometry(0.22, 2.6, 0.22),
+        new THREE.MeshStandardMaterial({ color: 0xd7b98a, roughness: 0.78 }),
+      );
+      post.position.set(x, 1.3, -4.4);
       props.add(post);
-      const lamp = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.4, 0.28), new THREE.MeshBasicMaterial({ color: 0xffc27a }));
-      lamp.position.set(-2.2, 2.5, z);
-      props.add(lamp);
     }
   }
   function addRoof() {
-    const wall = new THREE.Mesh(new THREE.BoxGeometry(14, 0.7, 0.35), new THREE.MeshBasicMaterial({ color: 0x3a4450 }));
-    wall.position.set(0, 0.35, -2.4);
+    const wall = new THREE.Mesh(
+      new THREE.BoxGeometry(16, 0.42, 0.22),
+      new THREE.MeshStandardMaterial({ color: 0xe4ddd4, roughness: 0.9 }),
+    );
+    wall.position.set(0, 0.21, -2.8);
     props.add(wall);
   }
   function addQuarry() {
-    for (const [x, z, s] of [[-5.2, -2, 0.8], [5.4, -1.6, 1.1], [-4.2, -3.2, 0.5]]) {
-      const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(s, 0), new THREE.MeshBasicMaterial({ color: 0xb48362 }));
-      rock.position.set(x, s * 0.6, z);
+    for (const [x, z, s] of [[-5.4, -2.4, 0.7], [5.6, -2.1, 0.95], [-4.6, -3.4, 0.45]]) {
+      const rock = new THREE.Mesh(
+        new THREE.DodecahedronGeometry(s, 0),
+        new THREE.MeshStandardMaterial({ color: 0xe6c48a, roughness: 0.92 }),
+      );
+      rock.position.set(x, s * 0.45, z);
       rock.rotation.set(0.4, 0.6, 0.2);
       props.add(rock);
     }

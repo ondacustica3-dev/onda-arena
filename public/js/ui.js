@@ -21,7 +21,10 @@ export function createUI(root, hooks) {
     <header class="topbar">
       <div class="brand">ONDA ARENA<small>Picchiaduro</small></div>
       <div class="spacer"></div>
-      <label class="vol">Volume <input id="volume" type="range" min="0" max="100" value="85"></label>
+      <div class="vols">
+        <label class="vol">Effetti <input id="volume" type="range" min="0" max="100" value="85"></label>
+        <label class="vol">Musica <input id="music" type="range" min="0" max="100" value="55"></label>
+      </div>
       <button class="ghost" id="open-board" type="button">Classifica</button>
     </header>
     <section class="screen" id="screen-name"><div class="panel" id="panel-name"></div></section>
@@ -55,7 +58,9 @@ export function createUI(root, hooks) {
   `;
 
   const vol = root.querySelector('#volume');
+  const music = root.querySelector('#music');
   vol.addEventListener('input', () => hooks.onVolume(vol.value / 100));
+  music.addEventListener('input', () => hooks.onMusic?.(music.value / 100));
   root.querySelector('#open-board').onclick = () => root.querySelector('#board').classList.remove('hidden');
 
   const screens = [...root.querySelectorAll('.screen')];
@@ -220,19 +225,24 @@ export function createUI(root, hooks) {
     root.querySelector('#abandon').onclick = () => hooks.onAbandon?.();
   }
 
+  let shareOn = false;
+  function paintShare() {
+    const box = root.querySelector('#share');
+    if (!state.link || !shareOn) { box.classList.add('hidden'); return; }
+    box.classList.remove('hidden');
+  }
   function setLink(url) {
     state.link = url || '';
     const img = root.querySelector('#qr-img');
     const p = root.querySelector('#qr-link');
-    const box = root.querySelector('#share');
-    if (!url) { box.classList.add('hidden'); return; }
+    if (!url) { paintShare(); return; }
     img.src = '/qr.png?u=' + encodeURIComponent(url);
     p.textContent = url.replace(/^https?:\/\//, '');
-    box.classList.remove('hidden');
     root.querySelector('#copy-link').onclick = async () => {
       try { await navigator.clipboard.writeText(state.link); toast('Link copiato.'); }
       catch { toast(state.link); }
     };
+    paintShare();
   }
 
   function updateFight(match, youAre) {
@@ -261,6 +271,8 @@ export function createUI(root, hooks) {
   }
 
   function showResult(match, youAre, note) {
+    shareOn = false;
+    paintShare();
     const you = match.fighters?.[youAre];
     const foe = match.fighters?.[youAre ^ 1];
     const win = match.winner === youAre;
@@ -368,13 +380,16 @@ export function createUI(root, hooks) {
   paintName();
   hud();
   hooks.onVolume?.(0.85);
+  hooks.onMusic?.(0.55);
 
   return {
     profile, look: () => state.look, name: () => state.name,
     arena: () => state.arena, difficulty: () => state.difficulty, progressive: () => state.progressive,
-    showLobby() { paintLobby(); show('screen-lobby'); },
-    showWait(text) { paintWait(text); show('screen-wait'); },
+    showLobby() { shareOn = true; paintLobby(); show('screen-lobby'); paintShare(); },
+    showWait(text) { shareOn = false; paintShare(); paintWait(text); show('screen-wait'); },
     showFight() {
+      shareOn = false;
+      paintShare();
       for (const s of screens) s.classList.add('hidden');
       root.querySelector('#hud').classList.remove('hidden');
       document.body.classList.add('fighting');
@@ -383,6 +398,7 @@ export function createUI(root, hooks) {
     showResult, updateFight, setBoard, askRival, closeAsk, toast, banner, floater, setLink,
     hideShare() { root.querySelector('#share').classList.add('hidden'); },
     setVolume(v) { vol.value = String(Math.round(v * 100)); },
+    setMusic(v) { music.value = String(Math.round(v * 100)); },
     touchRoot: root.querySelector('#touch'),
   };
 }

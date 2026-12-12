@@ -42,6 +42,7 @@ function rememberBase(m) {
 ui = createUI(document.getElementById('ui'), {
   guestCode: () => (role === 'guest' ? guestCode : ''),
   onVolume: (v) => audio.setVolume(v),
+  onMusic: (v) => audio.setMusicVolume(v),
   onUnlock: () => audio.unlock(),
   onLook: (look) => { if (mode === 'menu') view.setShowcase(look); },
   onArena: (id) => view.setArena(id),

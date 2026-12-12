@@ -7,8 +7,10 @@ import { createFx } from './fx.js';
 
 export function createView(canvas) {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance', alpha: false });
-  renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
-  renderer.setClearColor(0x120c0a, 1);
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.08;
+  renderer.setClearColor(0xc5d7ee, 1);
   const mobile = matchMedia('(pointer: coarse)').matches || innerWidth < 900;
   let ratio = Math.min(devicePixelRatio || 1, mobile ? 1.25 : 1.6);
   renderer.setPixelRatio(ratio);
@@ -17,6 +19,14 @@ export function createView(canvas) {
   const camera = new THREE.PerspectiveCamera(28, 1, 0.1, 80);
   camera.position.set(0, 1.45, 12);
   const lights = createLights();
+  const sun = new THREE.DirectionalLight(0xfff6e8, 2.5);
+  sun.position.set(-4.2, 10, 6);
+  const fillL = new THREE.DirectionalLight(0xb9d4f5, 0.8);
+  fillL.position.set(6, 4.5, 5);
+  const rimL = new THREE.DirectionalLight(0xfff3d8, 1.15);
+  rimL.position.set(0.5, 5, -8);
+  const hemi = new THREE.HemisphereLight(0xd7e8ff, 0xb08968, 0.62);
+  scene.add(sun, fillL, rimL, hemi);
   const arena = createArena(scene);
   const fx = createFx(scene);
   let lookKey = '';
@@ -55,7 +65,15 @@ export function createView(canvas) {
     arenaId = ARENA_BY_ID[id] ? id : 'dojo';
     const a = arena.set(arenaId);
     applyArena(lights, a);
-    renderer.toneMappingExposure = a.expo || 1;
+    sun.color.set(a.key);
+    sun.intensity = (a.keyI || 1.4) * 1.7;
+    fillL.color.set(a.fill);
+    fillL.intensity = (a.fillI || 0.5) * 1.35;
+    rimL.color.set(a.rim);
+    rimL.intensity = (a.rimI || 0.7) * 1.25;
+    hemi.color.set(a.sky);
+    hemi.groundColor.set(a.ground);
+    renderer.toneMappingExposure = a.expo || 1.08;
   }
 
   setArena('dojo');
@@ -100,7 +118,7 @@ export function createView(canvas) {
       const hFov = 2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2) * Math.max(0.35, camera.aspect));
       if (showcase && !match) {
         showcase.sync(null, dt, true);
-        showcase.group.rotation.y = Math.sin(performance.now() / 1400) * 0.35;
+        showcase.group.rotation.y = -1.02 + Math.sin(performance.now() / 2800) * 0.18;
         const narrow = camera.aspect < 0.9;
         const zShow = THREE.MathUtils.clamp((narrow ? 1.7 : 1.15) / Math.tan(hFov / 2), 6.2, 18);
         const lookY = narrow ? 0.35 : 1.15;
