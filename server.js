@@ -42,6 +42,15 @@ function cleanName(n) {
   return n;
 }
 
+function publicBase(req) {
+  const env = String(process.env.RENDER_EXTERNAL_URL || '').trim().replace(/\/$/, '');
+  if (env) return env;
+  if (!req || !req.headers) return '';
+  const proto = String(req.headers['x-forwarded-proto'] || 'http').split(',')[0].trim() || 'http';
+  const host = String(req.headers['x-forwarded-host'] || req.headers.host || '').split(',')[0].trim();
+  return host ? `${proto}://${host}` : '';
+}
+
 const ALPH = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 function codeOf() {
   let s = '';
@@ -171,12 +180,12 @@ const server = http.createServer(async (req, res) => {
 
 const wss = new WebSocketServer({ server, path: '/ws', maxPayload: 400000 });
 
-wss.on('connection', (ws) => {
-  const conn = { id: nextId++, ws, name: '', profile: null, room: null, role: null, pending: null, alive: true };
+wss.on('connection', (ws, req) => {
+  const conn = { id: nextId++, ws, name: '', profile: null, room: null, role: null, pending: null, alive: true, publicBase: publicBase(req) };
   conns.set(conn.id, conn);
   ws.isAlive = true;
   ws.on('pong', () => { ws.isAlive = true; });
-  topRows().then((rows) => tell(ws, { t: 'hello', board: rows })).catch((err) => console.error(err));
+  topRows().then((rows) => tell(ws, { t: 'hello', board: rows, publicBase: conn.publicBase })).catch((err) => console.error(err));
 
   ws.on('message', async (buf) => {
     let m;
@@ -193,23 +202,23 @@ wss.on('connection', (ws) => {
         const room = rooms.get(want);
         if (!room) return tell(ws, { t: 'err', code: 'gone', text: 'Stanza non trovata. Puoi aprirne una tua.' });
         if (room.guest && room.guest !== conn.id) return tell(ws, { t: 'full', text: 'La stanza è piena.' });
-        if (room.host === conn.id) return tell(ws, { t: 'room', code: room.code, role: 'host', board: await topRows() });
+        if (room.host === conn.id) return tell(ws, { t: 'room', code: room.code, role: 'host', board: await topRows(), publicBase: conn.publicBase });
         room.guest = conn.id;
         conn.room = room.code;
         conn.role = 'guest';
         const host = conns.get(room.host);
-        tell(ws, { t: 'room', code: room.code, role: 'guest', host: host?.name || 'Ospite', board: await topRows() });
+        tell(ws, { t: 'room', code: room.code, role: 'guest', host: host?.name || 'Ospite', board: await topRows(), publicBase: conn.publicBase });
         if (host) tell(host.ws, { t: 'rival', name, profile });
         return;
       }
       if (conn.room && rooms.get(conn.room)?.host === conn.id) {
-        return tell(ws, { t: 'room', code: conn.room, role: 'host', board: await topRows() });
+        return tell(ws, { t: 'room', code: conn.room, role: 'host', board: await topRows(), publicBase: conn.publicBase });
       }
       const code = codeOf();
       rooms.set(code, { code, host: conn.id, guest: null, arena: 'dojo', mode: 'lobby', mask: [0, 0], match: null, recorded: false, acc: 0 });
       conn.room = code;
       conn.role = 'host';
-      tell(ws, { t: 'room', code, role: 'host', board: await topRows() });
+      tell(ws, { t: 'room', code, role: 'host', board: await topRows(), publicBase: conn.publicBase });
       return;
     }
 
@@ -384,13 +393,22 @@ const PLAYER_TABLE = `CREATE TABLE IF NOT EXISTS players (
   updated BIGINT NOT NULL
 )`;
 
-function openPg(url) {
-  const local = /localhost|127\.0\.0\.1/.test(url);
-  const pool = new pg.Pool({
+function pgOptions(url) {
+  let host = '';
+  try { host = new URL(url).hostname; } catch { host = ''; }
+  const local = host === 'localhost' || host === '127.0.0.1';
+  // Hostname interno Render (dpg-…-a, senza dominio): niente SSL.
+  // URL esterno o sslmode=require: SSL senza rifiutare il certificato della piattaforma.
+  const internal = host.startsWith('dpg-') && !host.includes('.');
+  return {
     connectionString: url,
     max: 5,
-    ssl: local ? undefined : { rejectUnauthorized: false },
-  });
+    ssl: local || internal ? undefined : { rejectUnauthorized: false },
+  };
+}
+
+function openPg(url) {
+  const pool = new pg.Pool(pgOptions(url));
   return pool.query(PLAYER_TABLE).then(() => ({
     kind: 'postgres',
     async add(name, win) {

@@ -11,7 +11,7 @@ npm start
 
 Poi apri `http://localhost:8741`. Per un indirizzo pubblico (telefoni su rete diversa) usa `./start.sh`: stampa l'URL e il server lo mette nel QR.
 
-Su Render il file `render.yaml` descrive il servizio. La classifica sta in `data/arena.db` (SQLite). Se il disco dell'host è effimero, si azzera al riavvio della macchina.
+In locale la classifica sta in SQLite (`data/arena.db`). Su Render il Blueprint `render.yaml` crea un web service gratuito e un Postgres gratuito, e mette la stringa di connessione in `DATABASE_URL`. Il QR usa `RENDER_EXTERNAL_URL` (oppure l'host della richiesta). Deploy: https://render.com/deploy?repo=https://github.com/ondacustica3-dev/onda-arena
 
 ## Comandi
 

@@ -26,12 +26,17 @@ let pvpPrev = null;
 let snapAt = 0;
 let rivalOpen = false;
 let roomCode = '';
+let shareBase = '';
 
 function linkFor(code) {
-  const u = new URL(location.href);
-  u.search = '';
+  const base = (shareBase || location.origin).replace(/\/$/, '');
+  const u = new URL(`${base}/`);
   u.searchParams.set('stanza', code);
   return u.toString();
+}
+
+function rememberBase(m) {
+  if (m && m.publicBase) shareBase = String(m.publicBase).replace(/\/$/, '');
 }
 
 ui = createUI(document.getElementById('ui'), {
@@ -147,9 +152,10 @@ function onFightEvent(e, local) {
   if (e.t === 'time') ui.banner('TEMPO');
 }
 
-net.on('hello', (m) => ui.setBoard(m.board));
+net.on('hello', (m) => { rememberBase(m); ui.setBoard(m.board); });
 net.on('board', (m) => ui.setBoard(m.board));
 net.on('room', (m) => {
+  rememberBase(m);
   role = m.role;
   roomCode = m.code;
   if (m.board) ui.setBoard(m.board);
