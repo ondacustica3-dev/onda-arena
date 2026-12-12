@@ -1,0 +1,17 @@
+{
+  "name": "onda-arena",
+  "version": "1.0.0",
+  "description": "ONDA Arena: picchiaduro 2D nel browser, con creatore, robot e sfida online.",
+  "type": "module",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test test/sim.test.js"
+  },
+  "license": "ISC",
+  "dependencies": {
+    "qrcode": "^1.5.4",
+    "three": "^0.170.0",
+    "ws": "^8.18.3"
+  }
+}
