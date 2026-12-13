@@ -1,7 +1,50 @@
 import {
   GENDERS, SKINS, HAIRS, HAIR_COLORS, EYES, TOPS, TOP_COLORS, BOTTOMS, BOTTOM_COLORS, SHOES, SHOE_COLORS,
-  SKILLS, WEAPONS, DEFENSES, ARENAS, DIFFICULTIES, DEFAULT_LOOK, SKILL_BY_ID, WEAPON_BY_ID, DEFENSE_BY_ID,
+  SKILLS, WEAPONS, DEFENSES, ARENAS, DIFFICULTIES, DEFAULT_LOOK, SKILL_BY_ID, WEAPON_BY_ID, DEFENSE_BY_ID, sanitizeLoadout,
 } from '/shared/content.js';
+
+const SAVE_KEY = 'onda-arena-character-v1';
+const ID_KEY = 'onda-arena-player-id';
+
+function ensurePlayerId(hint) {
+  try {
+    const existing = localStorage.getItem(ID_KEY);
+    if (existing && /^[0-9a-f-]{8,64}$/i.test(existing)) return existing;
+    const id = typeof hint === 'string' && /^[0-9a-f-]{8,64}$/i.test(hint) ? hint : crypto.randomUUID();
+    localStorage.setItem(ID_KEY, id);
+    return id;
+  } catch {
+    return '';
+  }
+}
+
+function readCharacter() {
+  try {
+    const raw = localStorage.getItem(SAVE_KEY);
+    if (!raw) return null;
+    const data = JSON.parse(raw);
+    if (!data || typeof data !== 'object' || Array.isArray(data)) return null;
+    const name = String(data.name || '').trim().slice(0, 16);
+    if (!name) return null;
+    const lookSrc = data.look && typeof data.look === 'object' ? data.look : data;
+    const loadout = sanitizeLoadout({ ...data, look: lookSrc });
+    const arena = ARENAS.some((a) => a.id === data.arena) ? data.arena : 'dojo';
+    const diffN = Number(data.difficulty);
+    const difficulty = DIFFICULTIES.some((d) => d.id === diffN) ? diffN : 1;
+    return {
+      v: 1,
+      id: ensurePlayerId(data.id),
+      name,
+      ...loadout,
+      arena,
+      difficulty,
+      progressive: data.progressive === true,
+    };
+  } catch {
+    try { localStorage.removeItem(SAVE_KEY); } catch { /* dati illeggibili */ }
+    return null;
+  }
+}
 
 export function createUI(root, hooks) {
   const state = {
@@ -15,6 +58,18 @@ export function createUI(root, hooks) {
     progressive: false,
     link: '',
   };
+  const saved = readCharacter();
+  if (saved) {
+    state.name = saved.name;
+    state.look = saved.look;
+    state.skill = saved.skill;
+    state.weapon = saved.weapon;
+    state.defense = saved.defense;
+    state.arena = saved.arena;
+    state.difficulty = saved.difficulty;
+    state.progressive = saved.progressive;
+  }
+  ensurePlayerId(saved?.id);
   const delayHp = [1000, 1000];
 
   root.innerHTML = `
@@ -158,13 +213,33 @@ export function createUI(root, hooks) {
       paintLoad();
     };
     root.querySelector('#back-create').onclick = () => { paintCreate(); show('screen-create'); };
-    root.querySelector('#go-lobby').onclick = () => hooks.onReady?.(profile());
+    root.querySelector('#go-lobby').onclick = () => {
+      writeSave();
+      hooks.onReady?.(profile());
+    };
+  }
+
+  function writeSave() {
+    try {
+      localStorage.setItem(SAVE_KEY, JSON.stringify({
+        v: 1,
+        id: ensurePlayerId(),
+        name: state.name,
+        skill: state.skill,
+        weapon: state.weapon,
+        defense: state.defense,
+        look: state.look,
+        arena: state.arena,
+        difficulty: state.difficulty,
+        progressive: state.progressive,
+      }));
+    } catch { /* memoria privata: il personaggio resta solo per questa visita */ }
   }
 
   function paintLobby() {
     root.querySelector('#panel-lobby').innerHTML = `
       <h1>Scegli l'arena</h1>
-      <p class="lead">Il robot ha un equipaggiamento casuale. Per un umano, fai inquadrare il codice.</p>
+      <p class="lead">Il personaggio resta salvato su questo dispositivo. Il robot ha un equipaggiamento casuale. Per un umano, fai inquadrare il codice.</p>
       <h2>Arena</h2>${cardRow(ARENAS, state.arena, 'arena')}
       <h2>Difficoltà del robot</h2>${cardRow(DIFFICULTIES, state.difficulty, 'difficulty')}
       <label class="check"><input id="prog" type="checkbox" ${state.progressive ? 'checked' : ''}> Difficoltà progressiva, sale con le vittorie</label>
@@ -172,7 +247,7 @@ export function createUI(root, hooks) {
       <h2>Classifica</h2>
       <div id="mini-board" class="help">Ancora nessuna vittoria.</div>
       <div class="actions">
-        <button class="ghost" id="back-load" type="button">Indietro</button>
+        <button class="ghost" id="edit-character" type="button">Modifica personaggio</button>
         <button class="solid" id="fight-bot" type="button">Combatti il robot</button>
       </div>`;
     root.querySelector('#panel-lobby').onclick = (e) => {
@@ -181,10 +256,15 @@ export function createUI(root, hooks) {
       const group = btn.parentElement.dataset.group;
       state[group] = group === 'difficulty' ? Number(btn.dataset.id) : btn.dataset.id;
       if (group === 'arena') hooks.onArena?.(state.arena);
+      writeSave();
       paintLobby();
     };
-    root.querySelector('#prog').onchange = (e) => { state.progressive = e.target.checked; };
-    root.querySelector('#back-load').onclick = () => { paintLoad(); show('screen-load'); };
+    root.querySelector('#prog').onchange = (e) => { state.progressive = e.target.checked; writeSave(); };
+    root.querySelector('#edit-character').onclick = () => {
+      paintCreate();
+      show('screen-create');
+      hooks.onLook?.(state.look);
+    };
     root.querySelector('#fight-bot').onclick = () => hooks.onBot?.({
       arena: state.arena, difficulty: state.difficulty, progressive: state.progressive,
     });
@@ -284,7 +364,7 @@ export function createUI(root, hooks) {
       <p class="help">${escapeHtml(note || '')}</p>
       <div class="actions">
         <button class="solid" id="rematch" type="button">Rivincita</button>
-        <button class="ghost" id="edit" type="button">Cambia personaggio</button>
+        <button class="ghost" id="edit" type="button">Modifica personaggio</button>
       </div>`;
     show('screen-result');
     document.body.classList.remove('fighting');
@@ -324,8 +404,8 @@ export function createUI(root, hooks) {
       state[btn.parentElement.dataset.group] = btn.dataset.id;
       askRival(msg);
     };
-    root.querySelector('#stay-bot').onclick = () => { closeAsk(); hooks.onChoice?.('robot', profile()); };
-    root.querySelector('#fight-human').onclick = () => { closeAsk(); hooks.onChoice?.('human', profile()); };
+    root.querySelector('#stay-bot').onclick = () => { writeSave(); closeAsk(); hooks.onChoice?.('robot', profile()); };
+    root.querySelector('#fight-human').onclick = () => { writeSave(); closeAsk(); hooks.onChoice?.('human', profile()); };
   }
 
   function closeAsk() { root.querySelector('#modal').classList.add('hidden'); }
@@ -377,10 +457,34 @@ export function createUI(root, hooks) {
     setTimeout(() => el.remove(), 700);
   }
 
-  paintName();
+  function storedUnit(key, fallback) {
+    try {
+      const n = Number(localStorage.getItem(key));
+      return Number.isFinite(n) ? Math.max(0, Math.min(1, n)) : fallback;
+    } catch {
+      return fallback;
+    }
+  }
+  const sfx0 = storedUnit('onda-arena-volume', 0.85);
+  const mus0 = storedUnit('onda-arena-music', 0.55);
+  vol.value = String(Math.round(sfx0 * 100));
+  music.value = String(Math.round(mus0 * 100));
+  if (saved) {
+    writeSave();
+    if (hooks.guestCode?.()) {
+      paintWait('Rientro nella stanza…');
+      show('screen-wait');
+    } else {
+      paintLobby();
+      show('screen-lobby');
+    }
+    hooks.onLook?.(state.look);
+    hooks.onArena?.(state.arena);
+    hooks.onReady?.(profile());
+  } else paintName();
   hud();
-  hooks.onVolume?.(0.85);
-  hooks.onMusic?.(0.55);
+  hooks.onVolume?.(sfx0);
+  hooks.onMusic?.(mus0);
 
   return {
     profile, look: () => state.look, name: () => state.name,

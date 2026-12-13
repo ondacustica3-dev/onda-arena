@@ -4,8 +4,6 @@ import { createAudio } from './audio.js';
 import { createInput } from './input.js';
 import { createNet } from './net.js';
 import { createUI } from './ui.js';
-import { DEFAULT_LOOK } from '/shared/content.js';
-
 const params = new URLSearchParams(location.search);
 const guestCode = (params.get('stanza') || '').toUpperCase();
 
@@ -79,10 +77,8 @@ ui = createUI(document.getElementById('ui'), {
 });
 
 input.bindTouch(ui.touchRoot);
-view.setShowcase(DEFAULT_LOOK);
-view.setArena('dojo');
-audio.setVolume(0.85);
-ui.setVolume(0.85);
+view.setShowcase(ui.look());
+view.setArena(ui.arena());
 
 function leaveFight() {
   mode = 'menu';
